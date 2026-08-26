@@ -4,42 +4,41 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "EnhancedInputComponent.h"
-#include "EnhancedInputSubsystems.h"
+#include "Math/UnrealMathUtility.h" // Needed for the smooth camera math
 
 AMainHydroBoat::AMainHydroBoat()
 {
-    // Optimize performance: Disable Tick if you don't need per-frame logic (Movement handles itself)
-    PrimaryActorTick.bCanEverTick = false;
+    // WE NEED TICK BACK ON FOR THE CAMERA!
+    PrimaryActorTick.bCanEverTick = true;
 
-    // 1. Configure the Boat Mesh
     BoatMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BoatMesh"));
     BoatMesh->SetupAttachment(GetCapsuleComponent());
     BoatMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-    // 2. Configure the Camera (AI will have these, but they just remain inactive)
     SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
     SpringArm->SetupAttachment(GetCapsuleComponent());
-    SpringArm->TargetArmLength = 800.0f;
-    SpringArm->bUsePawnControlRotation = false; // We want fixed isometric/arcade camera
+    SpringArm->TargetArmLength = 1000.0f;
+    SpringArm->bUsePawnControlRotation = false;
+
+    // Detach the SpringArm rotation from the boat's physical rotation
+    SpringArm->SetUsingAbsoluteRotation(true);
 
     Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
     Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
 
-    // 3. Arcade Boat Physics setup inside CharacterMovementComponent
     TurnSpeed = 100.0f;
-    JumpMaxCount = 2; // ENABLES DOUBLE JUMP NATIVELY!
+    JumpMaxCount = 2;
+    bIsBallCamActive = false; // Start with standard forward camera
 
     UCharacterMovementComponent* MoveComp = GetCharacterMovement();
-    MoveComp->bOrientRotationToMovement = true; // Rotates smoothly toward movement direction
+    MoveComp->bOrientRotationToMovement = true;
     MoveComp->RotationRate = FRotator(0.0f, 600.0f, 0.0f);
     MoveComp->MaxWalkSpeed = 2500.0f;
     MoveComp->JumpZVelocity = 1200.0f;
-    MoveComp->AirControl = 0.8f; // Allows steering while double jumping
-    MoveComp->GroundFriction = 1.0f; // Lower this to make it "slide" more like water
-    MoveComp->BrakingDecelerationWalking = 500.0f; // Gives that drifting deceleration
+    MoveComp->AirControl = 0.8f;
+    MoveComp->GroundFriction = 1.0f;
+    MoveComp->BrakingDecelerationWalking = 500.0f;
 
-    // Prevent tipping over
     bUseControllerRotationPitch = false;
     bUseControllerRotationRoll = false;
     bUseControllerRotationYaw = false;
@@ -48,50 +47,61 @@ AMainHydroBoat::AMainHydroBoat()
 void AMainHydroBoat::BeginPlay()
 {
     Super::BeginPlay();
-
-    // Only apply input context if this is a human player
-    if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
-    {
-        if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
-        {
-            Subsystem->AddMappingContext(DefaultMappingContext, 0);
-        }
-    }
 }
 
-// THIS IS ONLY CALLED FOR THE PLAYER
-void AMainHydroBoat::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+void AMainHydroBoat::Tick(float DeltaTime)
 {
-    Super::SetupPlayerInputComponent(PlayerInputComponent);
+    Super::Tick(DeltaTime);
 
-    if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
+    // If this boat doesn't have a human player, don't waste CPU on camera math!
+    if (!IsLocallyControlled()) return;
+
+    FRotator TargetRotation;
+
+    if (bIsBallCamActive && TargetBall != nullptr)
     {
-        EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AMainHydroBoat::Move);
-        EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AMainHydroBoat::StartJump);
-        EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &AMainHydroBoat::StopJump);
+        // 1. BALL CAM: Calculate direction from Boat to Ball
+        FVector StartLoc = GetActorLocation();
+        FVector TargetLoc = TargetBall->GetActorLocation();
+        TargetRotation = (TargetLoc - StartLoc).Rotation();
+
+        // Keep the camera angled slightly downward so we can see the arena floor
+        TargetRotation.Pitch = -15.0f;
     }
+    else
+    {
+        // 2. STANDARD CAM: Lock directly behind the boat
+        TargetRotation = GetActorRotation();
+        TargetRotation.Pitch = -15.0f;
+    }
+
+    // 3. APPLY SMOOTH INTERPOLATION (The Rocket League Swoop)
+    FRotator CurrentRotation = SpringArm->GetComponentRotation();
+    FRotator SmoothRotation = FMath::RInterpTo(CurrentRotation, TargetRotation, DeltaTime, 8.0f);
+    SpringArm->SetWorldRotation(SmoothRotation);
 }
 
-void AMainHydroBoat::Move(const FInputActionValue& Value)
+// --- BLUEPRINT INPUT FUNCTIONS ---
+void AMainHydroBoat::ApplyMovementInput(FVector2D MovementVector)
 {
-    FVector2D MovementVector = Value.Get<FVector2D>();
-
     if (Controller != nullptr)
     {
-        // Add Forward/Backward movement
         AddMovementInput(GetActorForwardVector(), MovementVector.Y);
-
-        // Add Turning (Yaw)
         AddControllerYawInput(MovementVector.X * TurnSpeed * GetWorld()->GetDeltaSeconds());
     }
 }
 
-void AMainHydroBoat::StartJump(const FInputActionValue& Value)
+void AMainHydroBoat::TriggerJump()
 {
-    Jump(); // Built-in Character function!
+    Jump();
 }
 
-void AMainHydroBoat::StopJump(const FInputActionValue& Value)
+void AMainHydroBoat::EndJump()
 {
     StopJumping();
+}
+
+void AMainHydroBoat::ToggleBallCam()
+{
+    bIsBallCamActive = !bIsBallCamActive;
 }

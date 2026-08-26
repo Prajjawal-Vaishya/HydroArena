@@ -2,14 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "InputActionValue.h"
 #include "MainHydroBoat.generated.h"
 
 class UStaticMeshComponent;
 class USpringArmComponent;
 class UCameraComponent;
-class UInputMappingContext;
-class UInputAction;
+class AActor; // Forward declare for the Ball
 
 UCLASS()
 class HYDROARENA_API AMainHydroBoat : public ACharacter
@@ -24,7 +22,6 @@ protected:
 
 public:
     virtual void Tick(float DeltaTime) override;
-    virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
     // --- COMPONENTS ---
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -36,23 +33,27 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
     UCameraComponent* Camera;
 
-    // --- ENHANCED INPUT ---
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
-    UInputMappingContext* DefaultMappingContext;
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
-    UInputAction* MoveAction;
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
-    UInputAction* JumpAction;
-
     // --- MOVEMENT TUNING ---
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hydro Movement")
     float TurnSpeed;
 
-private:
-    // Input Callbacks
-    void Move(const FInputActionValue& Value);
-    void StartJump(const FInputActionValue& Value);
-    void StopJump(const FInputActionValue& Value);
+    // --- ROCKET LEAGUE CAMERA ---
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hydro Camera")
+    AActor* TargetBall; // We will assign the physics ball to this in Blueprints
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hydro Camera")
+    bool bIsBallCamActive;
+
+    // --- BLUEPRINT INPUT EXPOSURE ---
+    UFUNCTION(BlueprintCallable, Category = "Hydro Input")
+    void ApplyMovementInput(FVector2D MovementVector);
+
+    UFUNCTION(BlueprintCallable, Category = "Hydro Input")
+    void TriggerJump();
+
+    UFUNCTION(BlueprintCallable, Category = "Hydro Input")
+    void EndJump();
+
+    UFUNCTION(BlueprintCallable, Category = "Hydro Input")
+    void ToggleBallCam();
 };

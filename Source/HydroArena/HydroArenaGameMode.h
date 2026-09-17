@@ -1,22 +1,18 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/GameMode.h"
+#include "GameFramework/GameModeBase.h"
 #include "HydroArenaGameMode.generated.h"
 
-/**
- * 
- */
 UCLASS()
-class HYDROARENA_API AHydroArenaGameMode : public AGameMode
+class HYDROARENA_API AHydroArenaGameMode : public AGameModeBase
 {
-	GENERATED_BODY()
+    GENERATED_BODY()
 
 public:
-	AHydroArenaGameMode();
-	
+    AHydroArenaGameMode();
+
+protected:
+    virtual void BeginPlay() override;
+
 };
-
-

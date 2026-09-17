@@ -56,4 +56,14 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Hydro Input")
     void ToggleBallCam();
+
+    // Track current input to know which way to flip
+    FVector2D CurrentMoveInput;
+
+    // Override the engine's built-in jump
+    virtual void Jump() override;
+
+    // The Hybrid Bridge: C++ tells Blueprint to spin the 3D model
+    UFUNCTION(BlueprintImplementableEvent, Category = "Hydro Movement")
+    void PlayFlipAnimation(float XDir, float YDir);
 };
